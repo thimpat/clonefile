@@ -65,6 +65,43 @@ cloneFile(source, target, {silent: true, force: true})
 
 <br/>
 
+#### Make a faithful copy with `--clone`
+
+Use `--clone` when a backup or handoff needs the original file's contents, access
+time, and last-modified time. The copy also preserves permission bits and ownership
+on Linux and other POSIX systems, and the read-only setting on Windows.
+
+**Make one backup copy**
+
+```shell
+clonefile report.pdf report-backup.pdf --clone
+```
+
+**Send the same file to two destinations**
+
+```shell
+clonefile report.pdf report-backup.pdf report-for-review.pdf --clone
+```
+
+Both copies get the source file's timestamps. Each copy has its own filesystem ID
+and can be edited independently.
+
+**From JavaScript**
+
+```js
+import {cloneFile} from "clonefile";
+
+cloneFile("report.pdf", "report-backup.pdf", {preserveMetadata: true});
+```
+
+Timestamp precision depends on Node.js and the destination filesystem. Preserving
+ownership can require extra privileges. If applying metadata fails, Clonefile
+reports a failure and the destination may already contain the copied data.
+Creation time, metadata change time, ACLs, and extended attributes are outside the
+option's guarantees.
+
+---
+
 #### Display file list in a directory without doing any copies 
 
 ```shell
@@ -361,32 +398,3 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 *  Allow cloning a directory
 *  Replace the --verbose option with --silent
 *  Fix cloning when options misplaced
-
-
-
----
-
-## Preserve file metadata
-
-Use `--clone` on the command line or
-preserveMetadata: true in
-the JavaScript options for `cloneFile` and `cloneGlobs`.
-
-```shell
-clonefile source.txt copy.txt --clone
-```
-
-```js
-cloneFile("source.txt", "copy.txt", { preserveMetadata: true });
-```
-
-The option preserves access and modification times to the precision supported by
-Node.js and the destination filesystem. It also copies permission bits and
-ownership on POSIX systems, and the writable/read-only mode on Windows.
-Applying this metadata can require extra privileges. If copying it fails, the
-target is reported as failed and may already contain the copied data.
-
-Each independent copy receives its own filesystem identity (inode or Windows file
-ID). A hard link shares the original file identity and its contents. This option
-does not guarantee preservation of creation time, metadata change time, ACLs,
-extended attributes, or other filesystem-specific metadata.
