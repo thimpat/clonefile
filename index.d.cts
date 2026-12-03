@@ -56,14 +56,16 @@ export function displayError(message: any, style?: {
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}|boolean}
  */
-export function copyFile(source: any, dest: any, { isRecursive, silent, progressBar, dry, preserveMetadata, }?: {
+export function copyFile(source: any, dest: any, { isRecursive, silent, progressBar, dry, preserveMetadata, strictMetadata, }?: {
     isRecursive?: boolean;
     silent?: boolean;
     progressBar?: any;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
 }): {
     success: boolean;
 } | {
@@ -80,15 +82,17 @@ export function copyFile(source: any, dest: any, { isRecursive, silent, progress
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
-export function copyFileToFile(source: any, target: any, { force, silent, hideOverwriteError, progressBar, dry, preserveMetadata, }?: {
+export function copyFileToFile(source: any, target: any, { force, silent, hideOverwriteError, progressBar, dry, preserveMetadata, strictMetadata, }?: {
     force?: boolean;
     silent?: boolean;
     hideOverwriteError?: boolean;
     progressBar?: any;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
 }): {
     success: boolean;
 } | {
@@ -105,15 +109,17 @@ export function copyFileToFile(source: any, target: any, { force, silent, hideOv
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
-export function copyFileToFolder(source: any, targetFolder: any, commonSourceDir: any, { force, silent, hideOverwriteError, progressBar, dry, preserveMetadata, }?: {
+export function copyFileToFolder(source: any, targetFolder: any, commonSourceDir: any, { force, silent, hideOverwriteError, progressBar, dry, preserveMetadata, strictMetadata, }?: {
     force?: boolean;
     silent?: boolean;
     hideOverwriteError?: boolean;
     progressBar?: any;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
 }): {
     success: boolean;
 } | {
@@ -130,16 +136,18 @@ export function copyFileToFolder(source: any, targetFolder: any, commonSourceDir
  * @param silent
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @param {*} progressBar
  * @returns {{success: boolean}|{success: boolean}|{success: boolean, dest}}
  */
-export function copySourceToTarget(source: any, target: any, commonSourceDir: any, { force, targetStatus, silent, hideOverwriteError, dry, preserveMetadata, progressBar }?: {
+export function copySourceToTarget(source: any, target: any, commonSourceDir: any, { force, targetStatus, silent, hideOverwriteError, dry, preserveMetadata, strictMetadata, progressBar }?: {
     force?: boolean;
     targetStatus?: any;
     silent?: boolean;
     hideOverwriteError?: boolean;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
     progressBar?: any;
 }): {
     success: boolean;
@@ -159,11 +167,12 @@ export function copySourceToTarget(source: any, target: any, commonSourceDir: an
  * @param silent
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @param progressBar
  * @param report
  * @returns {{count: number, errorFounds: number}}
  */
-export function copyDetailedSourceToTargets(targets: any, { source, commonSourceDir, force, left, silent, dry, preserveMetadata, hideOverwriteError, progressBar, report }: {
+export function copyDetailedSourceToTargets(targets: any, { source, commonSourceDir, force, left, silent, dry, preserveMetadata, strictMetadata, hideOverwriteError, progressBar, report }: {
     source: any;
     commonSourceDir: any;
     force: any;
@@ -171,6 +180,7 @@ export function copyDetailedSourceToTargets(targets: any, { source, commonSource
     silent?: boolean;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
     hideOverwriteError?: boolean;
     progressBar?: any;
     report?: any[];
@@ -178,13 +188,14 @@ export function copyDetailedSourceToTargets(targets: any, { source, commonSource
     count: number;
     errorFounds: number;
 };
-export function cloneSources(sources: any, targets: any, { force, progress, silent, clearProgress, dry, preserveMetadata, hideOverwriteError, report }?: {
+export function cloneSources(sources: any, targets: any, { force, progress, silent, clearProgress, dry, preserveMetadata, strictMetadata, hideOverwriteError, report }?: {
     force?: boolean;
     progress?: boolean;
     silent?: boolean;
     clearProgress?: boolean;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
     hideOverwriteError?: boolean;
     report?: any[];
 }): {
@@ -215,7 +226,7 @@ export function cloneFromCLI(argv: any): {
     list?: undefined;
     report?: undefined;
 };
-export function cloneGlobs(sources: any, targets: any, { silent, force, progress, clearProgress, list, listOnly, noLimit, dry, preserveMetadata }?: {
+export function cloneGlobs(sources: any, targets: any, { silent, force, progress, clearProgress, list, listOnly, noLimit, dry, preserveMetadata, strictMetadata }?: {
     silent?: boolean;
     force?: boolean;
     progress?: boolean;
@@ -225,6 +236,7 @@ export function cloneGlobs(sources: any, targets: any, { silent, force, progress
     noLimit?: boolean;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
 }): false | {
     count: number;
     success: boolean;
@@ -250,7 +262,7 @@ export function cloneGlobs(sources: any, targets: any, { silent, force, progress
     list?: undefined;
     report?: undefined;
 };
-export function cloneFile(source: any, targets: any, { silent, force, progress, clearProgress, list, listOnly, noLimit, dry, preserveMetadata, hideOverwriteError }?: {
+export function cloneFile(source: any, targets: any, { silent, force, progress, clearProgress, list, listOnly, noLimit, dry, preserveMetadata, strictMetadata, hideOverwriteError }?: {
     silent?: boolean;
     force?: boolean;
     progress?: boolean;
@@ -260,6 +272,7 @@ export function cloneFile(source: any, targets: any, { silent, force, progress, 
     noLimit?: boolean;
     dry?: boolean;
     preserveMetadata?: boolean;
+    strictMetadata?: boolean;
     hideOverwriteError?: boolean;
 }): false | {
     count: number;
