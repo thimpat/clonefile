@@ -139,7 +139,7 @@ $> clonefile --force --sources *.txt my-dest-dir-1/ my-dest-dir-2/ my-dest-dir-3
 | --overwrite   | true        | boolean     | _Whether to overwrite destination_       |
 | --recursive   | false       | boolean     | _create target directories if necessary_ |
 | --silent      | false       | boolean     | _Whether to display messages_            |
-| --preserve-metadata | false | boolean | Preserve file access and modification times and supported permissions |
+| --clone, --preserve-metadata | false | boolean | Preserve file access and modification times and supported permissions |
 | --force       | false       | boolean     | _To allow cloning a directory_           |
 | --sources     | ""          | string      | _Pattern to select files to copy_        |
 | --source      | ""          | string      | _File path (not pattern) to copy_        |

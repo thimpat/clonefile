@@ -27,42 +27,45 @@ describe("CloneFile CJS", function ()
     });
 
 
-    it("copies bytes and preserves file metadata for multiple targets", () =>
+    for (const flag of ["--clone", "--preserve-metadata"])
     {
-        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "clonefile-metadata-"));
-        const source = path.join(folder, "source.txt");
-        const targets = ["first.txt", "second.txt"].map(name => path.join(folder, name));
-        try
+        it(`preserves file metadata for multiple targets with ${flag}`, () =>
         {
-            fs.writeFileSync(source, "preserve me");
-            fs.utimesSync(source, 946684801, 946684805);
-            if (process.platform !== "win32")
+            const folder = fs.mkdtempSync(path.join(os.tmpdir(), "clonefile-metadata-"));
+            const source = path.join(folder, "source.txt");
+            const targets = ["first.txt", "second.txt"].map(name => path.join(folder, name));
+            try
             {
-                fs.chmodSync(source, 0o750);
-            }
-            const original = fs.statSync(source);
-
-            const result = spawnSync(process.execPath, [cloneFile, "--preserve-metadata", source, ...targets], {encoding: "utf8"});
-            expect(result.status, result.stderr).to.equal(0);
-            for (const target of targets)
-            {
-                const copied = fs.statSync(target);
-                expect(copied.atimeMs).to.equal(original.atimeMs);
-                expect(copied.mtimeMs).to.equal(original.mtimeMs);
+                fs.writeFileSync(source, "preserve me");
+                fs.utimesSync(source, 946684801, 946684805);
                 if (process.platform !== "win32")
                 {
-                    expect(copied.mode & 0o7777).to.equal(original.mode & 0o7777);
-                    expect(copied.uid).to.equal(original.uid);
-                    expect(copied.gid).to.equal(original.gid);
+                    fs.chmodSync(source, 0o750);
                 }
-                expect(fs.readFileSync(target, "utf8")).to.equal("preserve me");
+                const original = fs.statSync(source);
+
+                const result = spawnSync(process.execPath, [cloneFile, flag, source, ...targets], {encoding: "utf8"});
+                expect(result.status, result.stderr).to.equal(0);
+                for (const target of targets)
+                {
+                    const copied = fs.statSync(target);
+                    expect(copied.atimeMs).to.equal(original.atimeMs);
+                    expect(copied.mtimeMs).to.equal(original.mtimeMs);
+                    if (process.platform !== "win32")
+                    {
+                        expect(copied.mode & 0o7777).to.equal(original.mode & 0o7777);
+                        expect(copied.uid).to.equal(original.uid);
+                        expect(copied.gid).to.equal(original.gid);
+                    }
+                    expect(fs.readFileSync(target, "utf8")).to.equal("preserve me");
+                }
             }
-        }
-        finally
-        {
-            fs.rmSync(folder, {recursive: true, force: true});
-        }
-    });
+            finally
+            {
+                fs.rmSync(folder, {recursive: true, force: true});
+            }
+        });
+    }
 
     describe("simple command", () =>
     {
