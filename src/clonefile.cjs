@@ -6,6 +6,9 @@
 
 
 const {
+    chmodSync,
+    chownSync,
+    utimesSync,
     constants,
     existsSync,
     mkdirSync,
@@ -19,7 +22,7 @@ const method = copyFileSync ? "new" : "stream";
 
 const path = require("path");
 
-const glob = require("glob");
+const {globSync} = require("glob");
 
 const cliProgress = require("cli-progress");
 
@@ -81,6 +84,7 @@ const displayError = (message, style = {fg: "red"}) =>
  * @param silent
  * @param progressBar
  * @param dry
+ * @param preserveMetadata
  * @returns {{success: boolean}|{success: boolean, dest}|boolean}
  */
 const copyFile = (source, dest, {
@@ -88,19 +92,41 @@ const copyFile = (source, dest, {
     silent = false,
     progressBar = null,
     dry = false,
+    preserveMetadata,
+    sourceStats
 } = {}) =>
 {
     try
     {
         const dir = path.parse(dest).dir;
-        if (dir && !existsSync(dir) && isRecursive)
+        if (!dry && dir && !existsSync(dir) && isRecursive)
         {
             mkdirSync(dir, {recursive: true});
         }
 
         if (!dry)
         {
-            if (method === "stream")
+            if (preserveMetadata)
+            {
+                if (!sourceStats)
+                {
+                    sourceStats = statSync(source);
+                }
+                copyFileSync(source, dest);
+
+                if (process.platform !== "win32")
+                {
+                    const destStats = statSync(dest);
+                    if (sourceStats.uid !== destStats.uid || sourceStats.gid !== destStats.gid)
+                    {
+                        chownSync(dest, sourceStats.uid, sourceStats.gid);
+                    }
+                }
+
+                utimesSync(dest, sourceStats.atimeMs / 1000, sourceStats.mtimeMs / 1000);
+                chmodSync(dest, sourceStats.mode & 0o7777);
+            }
+            else if (method === "stream")
             {
                 createReadStream(source).pipe(createWriteStream(dest));
             }
@@ -265,7 +291,7 @@ function determineSourcesFromGlobs(patterns, {commonDir = "", silent = false, fo
                     continue;
                 }
 
-                let srcs = glob.sync(pattern, {
+                let srcs = globSync(pattern, {
                     dot: true,
                 });
 
@@ -462,6 +488,7 @@ function determineSources({
  * @param silent
  * @param progressBar
  * @param dry
+ * @param preserveMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
 function copyFileToFile(source, target, {
@@ -471,6 +498,8 @@ function copyFileToFile(source, target, {
     hideOverwriteError = false,
     progressBar = null,
     dry = false,
+    preserveMetadata,
+    sourceStats,
 } = {})
 {
     try
@@ -498,7 +527,7 @@ function copyFileToFile(source, target, {
             }
         }
 
-        return copyFile(source, target, {silent, progressBar, dry});
+        return copyFile(source, target, {silent, progressBar, dry, preserveMetadata, sourceStats});
     }
     catch (e)
     {
@@ -519,6 +548,7 @@ function copyFileToFile(source, target, {
  * @param hideOverwriteError
  * @param progressBar
  * @param dry
+ * @param preserveMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
 function copyFileToFolder(source, targetFolder, commonSourceDir, {
@@ -528,6 +558,8 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
     hideOverwriteError = false,
     progressBar = null,
     dry = false,
+    preserveMetadata,
+    sourceStats,
 } = {})
 {
     try
@@ -536,7 +568,7 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
         const dest = joinPath(targetFolder, destinationFile);
         const destinationPath = resolvePath(dest);
 
-        return copyFileToFile(source, destinationPath, {force, recursive, silent, progressBar, dry, hideOverwriteError});
+        return copyFileToFile(source, destinationPath, {force, recursive, silent, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
     }
     catch (e)
     {
@@ -557,6 +589,7 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
  * @param silent
  * @param hideOverwriteError
  * @param dry
+ * @param preserveMetadata
  * @param {*} progressBar
  * @returns {{success: boolean}|{success: boolean}|{success: boolean, dest}}
  */
@@ -567,6 +600,8 @@ function copySourceToTarget(source, target, commonSourceDir, {
     silent = false,
     hideOverwriteError = false,
     dry = false,
+    preserveMetadata,
+    sourceStats,
     progressBar = null
 } = {})
 {
@@ -583,7 +618,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
         // Copying a file to a directory
         if (targetStatus.isFile)
         {
-            return copyFileToFile(source, target, {force, recursive, silent, progressBar, dry, hideOverwriteError});
+            return copyFileToFile(source, target, {force, recursive, silent, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
         }
         else if (targetStatus.isDir)
         {
@@ -593,6 +628,8 @@ function copySourceToTarget(source, target, commonSourceDir, {
                 silent,
                 progressBar,
                 dry,
+                preserveMetadata,
+                sourceStats,
                 hideOverwriteError
             });
         }
@@ -617,6 +654,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
  * @param left
  * @param silent
  * @param dry
+ * @param preserveMetadata
  * @param hideOverwriteError
  * @param progressBar
  * @param report
@@ -630,12 +668,14 @@ function copyDetailedSourceToTargets(targets, {
     left = 0,
     silent = false,
     dry = false,
+    preserveMetadata,
     hideOverwriteError = false,
     progressBar = null,
     report = []
 })
 {
     let count = 0;
+    let sourceStats;
     const n = targets.length;
 
     for (let i = 0; i < n; ++i)
@@ -646,8 +686,13 @@ function copyDetailedSourceToTargets(targets, {
             target = resolvePath(target);
             let targetStatus = getEntityStatus(target);
 
+            if (preserveMetadata && !dry && !sourceStats)
+            {
+                sourceStats = statSync(source);
+            }
+
             const result = copySourceToTarget(source, target, commonSourceDir,
-                {force, recursive, silent, targetStatus, progressBar, dry, hideOverwriteError});
+                {force, recursive, silent, targetStatus, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
 
             report.push({...result, source, commonSourceDir});
 
@@ -684,6 +729,7 @@ function cloneSources(sources, targets, {
     silent = false,
     clearProgress = false,
     dry = false,
+    preserveMetadata,
     hideOverwriteError = false,
     report = []
 } = {})
@@ -728,6 +774,7 @@ function cloneSources(sources, targets, {
                     left           : sources.length - i - 1,
                     silent,
                     dry,
+                    preserveMetadata,
                     progressBar,
                     report,
                     hideOverwriteError
@@ -785,6 +832,7 @@ const cloneFromCLI = (argv) =>
             recursive,
             clearProgress,
             dry,
+            preserveMetadata,
             list,
             "list-only": listOnly0,
             "no-limit" : noLimit0,
@@ -865,6 +913,7 @@ const cloneFromCLI = (argv) =>
             silent,
             clearProgress,
             dry,
+            preserveMetadata,
             report,
             hideOverwriteError
         });
@@ -887,12 +936,13 @@ const cloneGlobs = (sources, targets, {
     list = false,
     listOnly = false,
     noLimit = true,
-    dry = false
+    dry = false,
+    preserveMetadata
 } = {}) =>
 {
     try
     {
-        const argCli = {sources, targets, silent, force, progress, clearProgress, list, dry, listOnly, noLimit};
+        const argCli = {sources, targets, silent, force, progress, clearProgress, list, dry, preserveMetadata, listOnly, noLimit};
         return cloneFromCLI(argCli);
     }
     catch (e)
@@ -913,6 +963,7 @@ const cloneFile = (source, targets, {
     listOnly = false,
     noLimit = true,
     dry = false,
+    preserveMetadata,
     hideOverwriteError = false
 } = {}) =>
 {
@@ -928,6 +979,7 @@ const cloneFile = (source, targets, {
             clearProgress,
             list,
             dry,
+            preserveMetadata,
             noLimit,
             listOnly,
             hideOverwriteError
