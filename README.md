@@ -69,7 +69,8 @@ cloneFile(source, target, {silent: true, force: true})
 
 Use `--clone` when a backup or handoff needs the original file's contents, access
 time, and last-modified time. The copy also preserves permission bits and ownership
-on Linux and other POSIX systems, and the read-only setting on Windows.
+on Linux and other POSIX systems. On Windows, it preserves the creation time and
+read-only setting. Windows creation-time preservation uses Windows PowerShell.
 
 **Make one backup copy**
 
@@ -97,8 +98,8 @@ cloneFile("report.pdf", "report-backup.pdf", {preserveMetadata: true});
 Timestamp precision depends on Node.js and the destination filesystem. Preserving
 ownership can require extra privileges. If applying metadata fails, Clonefile
 reports a failure and the destination may already contain the copied data.
-Creation time, metadata change time, ACLs, and extended attributes are outside the
-option's guarantees.
+Linux does not provide a standard way to set creation time. Metadata change time
+(`ctime` on Linux), ACLs, and extended attributes are outside the option's guarantees.
 
 ---
 
@@ -284,7 +285,7 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 | --list                 | false       | boolean    | _Print out the file list to copy_                                                            |
 | --list-only            | false       | boolean    | _Only display the file list to copy in an array formatted for Js. <br/>No copy will be done_ |
 | --dry                  | false       | boolean    | _Print out all operations, but without making any copies_                                    |
-| --clone | false | boolean | _Preserve access and modification times and supported file permissions_ |
+| --clone | false | boolean | _Preserve timestamps and supported permissions, including creation time on Windows_ |
 | --no-limit             | false       | boolean    | _Ignore the limit set on copies (10000 by default)._                                         |
 | --hide-overwrite-error | false       | boolean    | _Don't display error messages on overwrite._                                                 |
 

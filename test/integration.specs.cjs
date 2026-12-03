@@ -32,13 +32,23 @@ describe("CloneFile CJS", function ()
         it(`preserves file metadata for multiple targets with ${flag}`, () =>
         {
             const folder = fs.mkdtempSync(path.join(os.tmpdir(), "clonefile-metadata-"));
-            const source = path.join(folder, "source.txt");
+            const source = path.join(folder, "source café.txt");
             const targets = ["first.txt", "second.txt"].map(name => path.join(folder, name));
             try
             {
                 fs.writeFileSync(source, "preserve me");
                 fs.utimesSync(source, 946684801, 946684805);
-                if (process.platform !== "win32")
+                if (process.platform === "win32")
+                {
+                    const command = "[IO.File]::SetCreationTimeUtc($env:CLONEFILE_TEST_SOURCE, [DateTime]::new(1996, 1, 2, 3, 4, 5, [DateTimeKind]::Utc))";
+                    const seeded = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command], {
+                        encoding: "utf8",
+                        env: {...process.env, CLONEFILE_TEST_SOURCE: source}
+                    });
+                    expect(seeded.status, seeded.stderr).to.equal(0);
+                    fs.chmodSync(source, 0o444);
+                }
+                else
                 {
                     fs.chmodSync(source, 0o750);
                 }
@@ -51,7 +61,13 @@ describe("CloneFile CJS", function ()
                     const copied = fs.statSync(target);
                     expect(copied.atimeMs).to.equal(original.atimeMs);
                     expect(copied.mtimeMs).to.equal(original.mtimeMs);
-                    if (process.platform !== "win32")
+                    if (process.platform === "win32")
+                    {
+                        expect(original.birthtimeMs).to.equal(Date.UTC(1996, 0, 2, 3, 4, 5));
+                        expect(copied.birthtimeMs).to.equal(original.birthtimeMs);
+                        expect(copied.mode & 0o200).to.equal(0);
+                    }
+                    else
                     {
                         expect(copied.mode & 0o7777).to.equal(original.mode & 0o7777);
                         expect(copied.uid).to.equal(original.uid);
@@ -62,6 +78,16 @@ describe("CloneFile CJS", function ()
             }
             finally
             {
+                if (process.platform === "win32")
+                {
+                    for (const file of [source, ...targets])
+                    {
+                        if (fs.existsSync(file))
+                        {
+                            fs.chmodSync(file, 0o666);
+                        }
+                    }
+                }
                 fs.rmSync(folder, {recursive: true, force: true});
             }
         });
