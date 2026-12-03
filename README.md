@@ -364,3 +364,27 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 
 
 ---
+
+## Preserve file metadata
+
+Use `--preserve-metadata` on the command line or `preserveMetadata: true` in
+the JavaScript options for `cloneFile` and `cloneGlobs`.
+
+```shell
+clonefile source.txt copy.txt --preserve-metadata
+```
+
+```js
+cloneFile("source.txt", "copy.txt", { preserveMetadata: true });
+```
+
+The option preserves access and modification times to the precision supported by
+Node.js and the destination filesystem. It also copies permission bits and
+ownership on POSIX systems, and the writable/read-only mode on Windows.
+Applying this metadata can require extra privileges. If copying it fails, the
+target is reported as failed and may already contain the copied data.
+
+Each independent copy receives its own filesystem identity (inode or Windows file
+ID). A hard link shares the original file identity and its contents. This option
+does not guarantee preservation of creation time, metadata change time, ACLs,
+extended attributes, or other filesystem-specific metadata.
