@@ -247,7 +247,7 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 | --list                 | false       | boolean    | _Print out the file list to copy_                                                            |
 | --list-only            | false       | boolean    | _Only display the file list to copy in an array formatted for Js. <br/>No copy will be done_ |
 | --dry                  | false       | boolean    | _Print out all operations, but without making any copies_                                    |
-| --clone, --preserve-metadata | false | boolean | _Preserve access and modification times and supported file permissions_ |
+| --clone | false | boolean | _Preserve access and modification times and supported file permissions_ |
 | --no-limit             | false       | boolean    | _Ignore the limit set on copies (10000 by default)._                                         |
 | --hide-overwrite-error | false       | boolean    | _Don't display error messages on overwrite._                                                 |
 
@@ -368,7 +368,7 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 
 ## Preserve file metadata
 
-Use --clone (also spelled --preserve-metadata) on the command line or
+Use `--clone` on the command line or
 preserveMetadata: true in
 the JavaScript options for `cloneFile` and `cloneGlobs`.
 
