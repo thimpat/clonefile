@@ -140,6 +140,7 @@ $> clonefile --force --sources *.txt my-dest-dir-1/ my-dest-dir-2/ my-dest-dir-3
 | --recursive   | false       | boolean     | _create target directories if necessary_ |
 | --silent      | false       | boolean     | _Whether to display messages_            |
 | --clone, --preserve-metadata | false | boolean | Preserve timestamps and supported permissions, including creation time on Windows |
+| --clone-strict | false | boolean | Preserve timestamps, permissions, access ACLs and extended attributes |
 | --force       | false       | boolean     | _To allow cloning a directory_           |
 | --sources     | ""          | string      | _Pattern to select files to copy_        |
 | --source      | ""          | string      | _File path (not pattern) to copy_        |

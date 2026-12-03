@@ -93,6 +93,82 @@ describe("CloneFile CJS", function ()
         });
     }
 
+    it("strictly clones file metadata and reports refused targets", function ()
+    {
+        if (process.platform !== "linux" && process.platform !== "win32")
+        {
+            this.skip();
+        }
+
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "clonefile-strict-"));
+        const source = path.join(folder, "source.txt");
+        const target = path.join(folder, "target.txt");
+        const run = (program, args, env = process.env) =>
+        {
+            const result = spawnSync(program, args, {encoding: "utf8", env});
+            expect(result.status, result.stderr).to.equal(0);
+            return result.stdout.trim();
+        };
+        const powershell = (command, filepath) => run("powershell.exe",
+            ["-NoProfile", "-NonInteractive", "-Command", command], {...process.env, STRICT_PATH: filepath});
+
+        try
+        {
+            fs.writeFileSync(source, "strict metadata");
+            if (process.platform === "linux")
+            {
+                run("python3", ["-c", `
+import os, struct, sys
+p = sys.argv[1]
+os.setxattr(p, "user.clonefile", bytes([0, 255]))
+entries = [(1, 6, -1), (2, 4, 65534), (4, 4, -1), (16, 4, -1), (32, 0, -1)]
+os.setxattr(p, "system.posix_acl_access", struct.pack("<I", 2) + b"".join(struct.pack("<HHi", *e) for e in entries))
+`, source]);
+            }
+            else
+            {
+                fs.writeFileSync(source + ":clonefile-fixture", "stream data");
+                powershell("$acl = [IO.File]::GetAccessControl($env:STRICT_PATH); $acl.SetAccessRuleProtection($true,$true); [IO.File]::SetAccessControl($env:STRICT_PATH, $acl)", source);
+            }
+
+            fs.utimesSync(source, 946684801, 946684805);
+            run(process.execPath, [cloneFile, "--clone-strict", source, target]);
+            expect(fs.statSync(target).mtimeMs).to.equal(946684805000);
+            expect(fs.readFileSync(target, "utf8")).to.equal("strict metadata");
+            if (process.platform === "linux")
+            {
+                run("python3", ["-c", `
+import os, sys
+source, target = sys.argv[1:]
+for name in ["user.clonefile", "system.posix_acl_access"]:
+    assert os.getxattr(source, name) == os.getxattr(target, name), name
+`, source, target]);
+            }
+            else
+            {
+                const sddl = "([IO.File]::GetAccessControl($env:STRICT_PATH)).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)";
+                expect(powershell(sddl, target)).to.equal(powershell(sddl, source));
+                expect(fs.readFileSync(target + ":clonefile-fixture", "utf8")).to.equal("stream data");
+            }
+            const refused = spawnSync(process.execPath, [cloneFile, "--clone-strict", source, target], {encoding: "utf8"});
+            expect(refused.status).to.equal(1);
+            expect(refused.stderr).to.include("--force");
+
+            if (process.platform === "linux")
+            {
+                const noPython = spawnSync(process.execPath,
+                    [cloneFile, "--clone-strict", source, path.join(folder, "no-python.txt")],
+                    {encoding: "utf8", env: {...process.env, PATH: folder}});
+                expect(noPython.status).to.equal(1);
+                expect(noPython.stderr).to.include("python3");
+            }
+        }
+        finally
+        {
+            fs.rmSync(folder, {recursive: true, force: true});
+        }
+    });
+
     describe("simple command", () =>
     {
         it("should display the correct version", function ()

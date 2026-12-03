@@ -77,7 +77,7 @@ const displayError = (message, style = {fg: "red"}) =>
     console.error(toAnsi.getTextFromColor("Error: " + message, style));
 };
 
-const copyWindowsCreationTime = (source, dest) =>
+const runWindowsMetadata = (source, dest, commands) =>
 {
     const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
     // Pass file paths as data so PowerShell handles Unicode without interpreting path characters as code.
@@ -86,15 +86,89 @@ const copyWindowsCreationTime = (source, dest) =>
         '$ErrorActionPreference = "Stop"',
         "$json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))",
         "$paths = ConvertFrom-Json -InputObject $json",
-        "$dest = [IO.FileInfo]::new($paths[1])",
-        "$wasReadOnly = $dest.IsReadOnly",
-        "try { if ($wasReadOnly) { $dest.IsReadOnly = $false }; $dest.CreationTimeUtc = [IO.File]::GetCreationTimeUtc($paths[0]) } finally { if ($wasReadOnly) { $dest.IsReadOnly = $true } }"
+        ...commands
     ].join("; ");
     execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], {
         input,
         encoding: "utf8",
         windowsHide: true
     });
+};
+
+const copyWindowsCreationTime = (source, dest) =>
+{
+    runWindowsMetadata(source, dest, [
+        "$dest = [IO.FileInfo]::new($paths[1])",
+        "$wasReadOnly = $dest.IsReadOnly",
+        "try { if ($wasReadOnly) { $dest.IsReadOnly = $false }; $dest.CreationTimeUtc = [IO.File]::GetCreationTimeUtc($paths[0]) } finally { if ($wasReadOnly) { $dest.IsReadOnly = $true } }"
+    ]);
+};
+
+const copyWindowsWithAttributes = (source, dest) =>
+{
+    runWindowsMetadata(source, dest, [
+        `Add-Type -Namespace Clonefile -Name NativeCopy -MemberDefinition '
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+            public static extern int CopyFile2(string source, string destination, IntPtr options);
+        '`,
+        "$result = [Clonefile.NativeCopy]::CopyFile2($paths[0], $paths[1], [IntPtr]::Zero)",
+        "if ($result -ne 0) { [Runtime.InteropServices.Marshal]::ThrowExceptionForHR($result) }"
+    ]);
+};
+
+const copyWindowsAccessRules = (source, dest) =>
+{
+    runWindowsMetadata(source, dest, [
+        "$section = [Security.AccessControl.AccessControlSections]::Access",
+        "$sourceAcl = [IO.File]::GetAccessControl($paths[0], $section)",
+        "$destAcl = [IO.File]::GetAccessControl($paths[1], $section)",
+        "$expected = $sourceAcl.GetSecurityDescriptorSddlForm($section)",
+        "$destAcl.SetSecurityDescriptorSddlForm($expected, $section)",
+        "[IO.File]::SetAccessControl($paths[1], $destAcl)",
+        `if ([IO.File]::GetAccessControl($paths[1], $section).GetSecurityDescriptorSddlForm($section) -ne $expected) {
+            throw "The destination access ACL differs from the source ACL"
+        }`
+    ]);
+};
+
+const copyLinuxExtendedAttributes = (source, dest) =>
+{
+    // Linux exposes POSIX access ACLs as the system.posix_acl_access xattr.
+    const script = `
+import os
+import stat
+import sys
+
+def attributes(path):
+    return {name: os.getxattr(path, name) for name in os.listxattr(path)}
+
+source, destination = sys.argv[1:]
+expected = attributes(source)
+existing = attributes(destination)
+acl = "system.posix_acl_access"
+mode = stat.S_IMODE(os.stat(destination).st_mode)
+if not mode & stat.S_IWUSR:
+    os.chmod(destination, mode | stat.S_IWUSR)
+try:
+    for name in existing.keys() - expected.keys() - {acl}:
+        os.removexattr(destination, name)
+    for name, value in expected.items():
+        if name != acl and existing.get(name) != value:
+            os.setxattr(destination, name, value)
+finally:
+    if not mode & stat.S_IWUSR:
+        os.chmod(destination, mode)
+
+if acl in expected:
+    os.setxattr(destination, acl, expected[acl])
+elif acl in existing:
+    os.removexattr(destination, acl)
+actual = attributes(destination)
+if actual != expected:
+    mismatched = {name for name in actual.keys() | expected.keys() if actual.get(name) != expected.get(name)}
+    raise RuntimeError("Extended attributes differ: " + ", ".join(sorted(mismatched)))
+`;
+    execFileSync("python3", ["-c", script, path.resolve(source), path.resolve(dest)], {encoding: "utf8"});
 };
 
 /**
@@ -106,6 +180,7 @@ const copyWindowsCreationTime = (source, dest) =>
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}|boolean}
  */
 const copyFile = (source, dest, {
@@ -114,6 +189,7 @@ const copyFile = (source, dest, {
     progressBar = null,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     sourceStats
 } = {}) =>
 {
@@ -127,13 +203,32 @@ const copyFile = (source, dest, {
 
         if (!dry)
         {
-            if (preserveMetadata)
+            if (preserveMetadata || strictMetadata)
             {
                 if (!sourceStats)
                 {
                     sourceStats = statSync(source);
                 }
-                copyFileSync(source, dest);
+                if (strictMetadata && existsSync(dest))
+                {
+                    const destStats = statSync(dest);
+                    if (sourceStats.dev === destStats.dev && sourceStats.ino === destStats.ino)
+                    {
+                        throw new Error("Cannot strictly clone a file onto another path to the same file");
+                    }
+                }
+                if (strictMetadata && process.platform === "win32")
+                {
+                    copyWindowsWithAttributes(source, dest);
+                }
+                else
+                {
+                    if (strictMetadata && process.platform !== "linux")
+                    {
+                        throw new Error("Strict cloning requires Windows or Linux");
+                    }
+                    copyFileSync(source, dest);
+                }
 
                 if (process.platform === "win32")
                 {
@@ -150,6 +245,18 @@ const copyFile = (source, dest, {
 
                 utimesSync(dest, sourceStats.atimeMs / 1000, sourceStats.mtimeMs / 1000);
                 chmodSync(dest, sourceStats.mode & 0o7777);
+
+                if (strictMetadata)
+                {
+                    if (process.platform === "win32")
+                    {
+                        copyWindowsAccessRules(source, dest);
+                    }
+                    else
+                    {
+                        copyLinuxExtendedAttributes(source, dest);
+                    }
+                }
             }
             else if (method === "stream")
             {
@@ -173,6 +280,10 @@ const copyFile = (source, dest, {
     catch (e)
     {
         displayError(e.message);
+        if (strictMetadata)
+        {
+            return {success: false, dest, error: e.message};
+        }
     }
     return {success: false};
 };
@@ -514,6 +625,7 @@ function determineSources({
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
 function copyFileToFile(source, target, {
@@ -524,6 +636,7 @@ function copyFileToFile(source, target, {
     progressBar = null,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     sourceStats,
 } = {})
 {
@@ -552,7 +665,7 @@ function copyFileToFile(source, target, {
             }
         }
 
-        return copyFile(source, target, {silent, progressBar, dry, preserveMetadata, sourceStats});
+        return copyFile(source, target, {silent, progressBar, dry, preserveMetadata, strictMetadata, sourceStats});
     }
     catch (e)
     {
@@ -574,6 +687,7 @@ function copyFileToFile(source, target, {
  * @param progressBar
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @returns {{success: boolean}|{success: boolean, dest}}
  */
 function copyFileToFolder(source, targetFolder, commonSourceDir, {
@@ -584,6 +698,7 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
     progressBar = null,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     sourceStats,
 } = {})
 {
@@ -593,7 +708,7 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
         const dest = joinPath(targetFolder, destinationFile);
         const destinationPath = resolvePath(dest);
 
-        return copyFileToFile(source, destinationPath, {force, recursive, silent, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
+        return copyFileToFile(source, destinationPath, {force, recursive, silent, progressBar, dry, preserveMetadata, strictMetadata, sourceStats, hideOverwriteError});
     }
     catch (e)
     {
@@ -615,6 +730,7 @@ function copyFileToFolder(source, targetFolder, commonSourceDir, {
  * @param hideOverwriteError
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @param {*} progressBar
  * @returns {{success: boolean}|{success: boolean}|{success: boolean, dest}}
  */
@@ -626,6 +742,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
     hideOverwriteError = false,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     sourceStats,
     progressBar = null
 } = {})
@@ -643,7 +760,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
         // Copying a file to a directory
         if (targetStatus.isFile)
         {
-            return copyFileToFile(source, target, {force, recursive, silent, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
+            return copyFileToFile(source, target, {force, recursive, silent, progressBar, dry, preserveMetadata, strictMetadata, sourceStats, hideOverwriteError});
         }
         else if (targetStatus.isDir)
         {
@@ -654,6 +771,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
                 progressBar,
                 dry,
                 preserveMetadata,
+                strictMetadata,
                 sourceStats,
                 hideOverwriteError
             });
@@ -680,6 +798,7 @@ function copySourceToTarget(source, target, commonSourceDir, {
  * @param silent
  * @param dry
  * @param preserveMetadata
+ * @param strictMetadata
  * @param hideOverwriteError
  * @param progressBar
  * @param report
@@ -694,6 +813,7 @@ function copyDetailedSourceToTargets(targets, {
     silent = false,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     hideOverwriteError = false,
     progressBar = null,
     report = []
@@ -711,13 +831,13 @@ function copyDetailedSourceToTargets(targets, {
             target = resolvePath(target);
             let targetStatus = getEntityStatus(target);
 
-            if (preserveMetadata && !dry && !sourceStats)
+            if ((preserveMetadata || strictMetadata) && !dry && !sourceStats)
             {
                 sourceStats = statSync(source);
             }
 
             const result = copySourceToTarget(source, target, commonSourceDir,
-                {force, recursive, silent, targetStatus, progressBar, dry, preserveMetadata, sourceStats, hideOverwriteError});
+                {force, recursive, silent, targetStatus, progressBar, dry, preserveMetadata, strictMetadata, sourceStats, hideOverwriteError});
 
             report.push({...result, source, commonSourceDir});
 
@@ -741,6 +861,7 @@ function copyDetailedSourceToTargets(targets, {
         }
         catch (e)
         {
+            report.push({success: false, source, commonSourceDir});
             displayError(`Failed to clone "${target}": ${e.message}`);
         }
     }
@@ -755,6 +876,7 @@ function cloneSources(sources, targets, {
     clearProgress = false,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     hideOverwriteError = false,
     report = []
 } = {})
@@ -800,6 +922,7 @@ function cloneSources(sources, targets, {
                     silent,
                     dry,
                     preserveMetadata,
+                    strictMetadata,
                     progressBar,
                     report,
                     hideOverwriteError
@@ -858,6 +981,7 @@ const cloneFromCLI = (argv) =>
             clearProgress,
             dry,
             preserveMetadata,
+            strictMetadata,
             list,
             "list-only": listOnly0,
             "no-limit" : noLimit0,
@@ -939,11 +1063,13 @@ const cloneFromCLI = (argv) =>
             clearProgress,
             dry,
             preserveMetadata,
+            strictMetadata,
             report,
             hideOverwriteError
         });
 
-        return {count, success: false, list: eltList, report};
+        const success = strictMetadata === true && count > 0 && report.every(result => result.success);
+        return {count, success, list: eltList, report};
     }
     catch (e)
     {
@@ -962,12 +1088,13 @@ const cloneGlobs = (sources, targets, {
     listOnly = false,
     noLimit = true,
     dry = false,
-    preserveMetadata
+    preserveMetadata,
+    strictMetadata
 } = {}) =>
 {
     try
     {
-        const argCli = {sources, targets, silent, force, progress, clearProgress, list, dry, preserveMetadata, listOnly, noLimit};
+        const argCli = {sources, targets, silent, force, progress, clearProgress, list, dry, preserveMetadata, strictMetadata, listOnly, noLimit};
         return cloneFromCLI(argCli);
     }
     catch (e)
@@ -989,6 +1116,7 @@ const cloneFile = (source, targets, {
     noLimit = true,
     dry = false,
     preserveMetadata,
+    strictMetadata,
     hideOverwriteError = false
 } = {}) =>
 {
@@ -1005,6 +1133,7 @@ const cloneFile = (source, targets, {
             list,
             dry,
             preserveMetadata,
+            strictMetadata,
             noLimit,
             listOnly,
             hideOverwriteError

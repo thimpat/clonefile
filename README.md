@@ -103,6 +103,28 @@ Linux does not provide a standard way to set creation time. Metadata change time
 
 ---
 
+#### Clone a file with ACLs and extended attributes
+
+```shell
+clonefile report.pdf report-backup.pdf --clone-strict
+```
+
+`--clone-strict` preserves the same timestamps and permissions as `--clone`, plus
+access control lists (ACLs) and extended attributes. In JavaScript, use
+`{strictMetadata: true}` with `cloneFile` or `cloneGlobs`.
+
+- **Linux** requires Python 3 and copies POSIX access ACLs and extended attributes
+  visible to the process. Protected attributes may require elevated privileges.
+- **Windows** requires Windows PowerShell and uses the native file copy API for
+  extended attributes and alternate data streams. It also copies the Windows
+  access ACL (DACL). Windows audit rules (SACLs) are outside this option's scope.
+
+If copying the covered metadata fails, the CLI exits nonzero and the API reports
+the target as failed. The destination may already contain copied data. The source
+and destination filesystems must support the relevant metadata.
+
+---
+
 #### Display file list in a directory without doing any copies 
 
 ```shell
@@ -286,6 +308,7 @@ $> clonefile --force --source my-file-1 --source path1/my-file-2 --source path1/
 | --list-only            | false       | boolean    | _Only display the file list to copy in an array formatted for Js. <br/>No copy will be done_ |
 | --dry                  | false       | boolean    | _Print out all operations, but without making any copies_                                    |
 | --clone | false | boolean | _Preserve timestamps and supported permissions, including creation time on Windows_ |
+| --clone-strict | false | boolean | _Preserve the same metadata as --clone, plus access ACLs and extended attributes_ |
 | --no-limit             | false       | boolean    | _Ignore the limit set on copies (10000 by default)._                                         |
 | --hide-overwrite-error | false       | boolean    | _Don't display error messages on overwrite._                                                 |
 
