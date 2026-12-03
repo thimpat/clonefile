@@ -2,7 +2,7 @@
 
 const minimist = require("minimist");
 
-const argv = minimist(process.argv.slice(2), {boolean: ["silent", "force"]});
+const argv = minimist(process.argv.slice(2), {boolean: ["silent", "force", "preserve-metadata"], alias: {"preserve-metadata": "preserveMetadata"}});
 const packageJson = require("./package.json");
 const {displayError, displayLog, cloneFromCLI, displayHelpFile} = require("./src/clonefile.cjs");
 const {SKIP_MESSAGE} = require("./src/constants.cjs");
@@ -45,9 +45,14 @@ const init = async () =>
             argv.overwrite = true;
         }
 
-        let {count, message} = cloneFromCLI(argv);
+        let {count, message, report} = cloneFromCLI(argv);
 
         process.exitCode = process.exitCode || 0;
+
+        if (argv.preserveMetadata && report?.some(result => !result.success))
+        {
+            process.exitCode = 1;
+        }
 
         if (message === SKIP_MESSAGE)
         {
