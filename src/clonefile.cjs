@@ -21,6 +21,7 @@ const {
 const method = copyFileSync ? "new" : "stream";
 
 const path = require("path");
+const {execFileSync} = require("child_process");
 
 const {globSync} = require("glob");
 
@@ -76,6 +77,26 @@ const displayError = (message, style = {fg: "red"}) =>
     console.error(toAnsi.getTextFromColor("Error: " + message, style));
 };
 
+const copyWindowsCreationTime = (source, dest) =>
+{
+    const powershell = path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    // Pass file paths as data so PowerShell handles Unicode without interpreting path characters as code.
+    const input = Buffer.from(JSON.stringify([path.resolve(source), path.resolve(dest)]), "utf8").toString("base64");
+    const command = [
+        '$ErrorActionPreference = "Stop"',
+        "$json = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))",
+        "$paths = ConvertFrom-Json -InputObject $json",
+        "$dest = [IO.FileInfo]::new($paths[1])",
+        "$wasReadOnly = $dest.IsReadOnly",
+        "try { if ($wasReadOnly) { $dest.IsReadOnly = $false }; $dest.CreationTimeUtc = [IO.File]::GetCreationTimeUtc($paths[0]) } finally { if ($wasReadOnly) { $dest.IsReadOnly = $true } }"
+    ].join("; ");
+    execFileSync(powershell, ["-NoProfile", "-NonInteractive", "-Command", command], {
+        input,
+        encoding: "utf8",
+        windowsHide: true
+    });
+};
+
 /**
  * Copy a file
  * @param source
@@ -114,7 +135,11 @@ const copyFile = (source, dest, {
                 }
                 copyFileSync(source, dest);
 
-                if (process.platform !== "win32")
+                if (process.platform === "win32")
+                {
+                    copyWindowsCreationTime(source, dest);
+                }
+                else
                 {
                     const destStats = statSync(dest);
                     if (sourceStats.uid !== destStats.uid || sourceStats.gid !== destStats.gid)
